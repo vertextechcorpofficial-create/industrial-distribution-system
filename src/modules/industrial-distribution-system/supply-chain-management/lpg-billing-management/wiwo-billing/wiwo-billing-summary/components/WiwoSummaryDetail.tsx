@@ -89,6 +89,12 @@ export function WiwoSummaryDetail({ txId, onClose }: Props) {
       ? (tx.wiwo_header_id as unknown as WiwoHeader)
       : null);
 
+  // RULE DEV: Resolve display full name for recorded by user from vos_database.user with fallback
+  const recordedByName =
+    tx.created_by_user?.full_name ||
+    tx.created_by_name ||
+    (tx.created_by ? `User ID ${tx.created_by}` : "—");
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500 pb-12">
       {/* Sticky Header */}
@@ -112,7 +118,8 @@ export function WiwoSummaryDetail({ txId, onClose }: Props) {
             </Badge>
           </div>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Recorded by User ID {tx.created_by || "—"} on{" "}
+            {/* RULE DEV: Show user full name instead of raw numeric User ID */}
+            Recorded by {recordedByName} on{" "}
             {tx.created_date ? format(new Date(tx.created_date), "MMM dd, yyyy hh:mm a") : "—"}.
           </p>
         </div>
@@ -192,10 +199,21 @@ export function WiwoSummaryDetail({ txId, onClose }: Props) {
                   <span className="text-xs text-zinc-400 font-semibold uppercase tracking-wider block">
                     LPG Site
                   </span>
-                  <span className="font-bold text-zinc-800 dark:text-zinc-200 block truncate">
+                  <span
+                    className="font-bold text-zinc-800 dark:text-zinc-200 block truncate"
+                    title={tx.site?.site_name || undefined}
+                  >
                     {tx.site?.site_name || "—"}
                   </span>
-                  <span className="text-[11px] text-zinc-400">ID: {tx.lpg_site_id}</span>
+                  {/* RULE DEV: Display site_address if available, or omit raw primary key ID */}
+                  {tx.site?.site_address ? (
+                    <span
+                      className="text-[11px] text-zinc-400 block truncate"
+                      title={tx.site.site_address}
+                    >
+                      {tx.site.site_address}
+                    </span>
+                  ) : null}
                 </div>
                 <div className="space-y-1">
                   <span className="text-xs text-zinc-400 font-semibold uppercase tracking-wider block">

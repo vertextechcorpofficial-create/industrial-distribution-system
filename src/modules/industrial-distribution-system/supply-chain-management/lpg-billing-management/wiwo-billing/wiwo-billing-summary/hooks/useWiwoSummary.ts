@@ -32,11 +32,30 @@ export function mapWiwoTransaction(tx: unknown): MeteredWiwoTransaction {
     if (rawSite.id) siteId = Number(rawSite.id);
   }
 
+  // RULE DEV: Pass through site with resolved site_address
+  const siteObj =
+    raw["site"] && typeof raw["site"] === "object"
+      ? (raw["site"] as Record<string, unknown>)
+      : undefined;
+
   return {
     ...raw,
     transaction_no: String(raw["transaction_no"] ?? ""),
     transaction_type: (raw["transaction_type"] as string) ?? "REGULAR_BILLING",
     lpg_site_id: siteId,
+    site: siteObj
+      ? {
+          id: Number(siteObj.id ?? siteId ?? 0),
+          site_name: (siteObj.site_name as string) ?? null,
+          site_address: (siteObj.site_address as string) ?? null,
+          default_price_per_kg: Number(siteObj.default_price_per_kg ?? 0),
+        }
+      : undefined,
+    created_by_user: (raw["created_by_user"] as MeteredWiwoTransaction["created_by_user"]) ?? null,
+    created_by_name: (raw["created_by_name"] as string) ?? null,
+    posted_by_user: (raw["posted_by_user"] as MeteredWiwoTransaction["posted_by_user"]) ?? null,
+    modified_by_user: (raw["modified_by_user"] as MeteredWiwoTransaction["modified_by_user"]) ?? null,
+    cancelled_by_user: (raw["cancelled_by_user"] as MeteredWiwoTransaction["cancelled_by_user"]) ?? null,
     meter_reading_id: meterReadingRaw
       ? Number(meterReadingRaw["id"])
       : raw["meter_reading_id"]

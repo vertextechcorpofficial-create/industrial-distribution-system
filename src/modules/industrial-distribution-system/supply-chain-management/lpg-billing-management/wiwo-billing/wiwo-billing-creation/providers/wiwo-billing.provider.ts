@@ -11,8 +11,9 @@ import type {
   CustomerSiteCylinder,
   OnboardCylinderInput,
   CustomerSite,
-  MeterReading
-  ,LpgTransactionHeader
+  MeterReading,
+  LpgTransactionHeader,
+  ResolvedUserRef,
 } from "../types";
 
 const DIRECTUS_URL = getDirectusBase();
@@ -159,7 +160,18 @@ export async function createTransactionHeader(payload: {
   return { ...res.data, site };
 }
 
-// Helper to manually hydrate site/customer name data securely
+// DEV-RULE: Format name with only first name and last name from vos_database.user columns (user_fname, user_lname)
+function formatUserFullName(user: {
+  user_fname?: string | null;
+  user_lname?: string | null;
+}): string {
+  return [user.user_fname, user.user_lname]
+    .map((p) => (typeof p === "string" ? p.trim() : ""))
+    .filter(Boolean)
+    .join(" ");
+}
+
+// Helper to manually hydrate site/customer name data and audit user data securely
 async function hydrateTransactions(txs: MeteredWiwoTransaction[]): Promise<MeteredWiwoTransaction[]> {
   if (txs.length === 0) return txs;
 
@@ -168,38 +180,91 @@ async function hydrateTransactions(txs: MeteredWiwoTransaction[]): Promise<Meter
     const rawSite = t.lpg_site_id;
     return typeof rawSite === "object" && rawSite !== null ? (rawSite as { id: number }).id : rawSite;
   }).filter(Boolean)));
+  const userIds = Array.from(
+    new Set(
+      txs
+        .flatMap((t) => [t.created_by, t.posted_by, t.modified_by, t.cancelled_by])
+        .filter((id): id is number => typeof id === "number" && Number.isInteger(id) && id > 0)
+    )
+  );
 
   let customerMap: Record<string, string> = {};
-  if (customerCodes.length > 0) {
-    try {
-      const filterObj = { customer_code: { _in: customerCodes } };
-      const custRes = await directusFetch<{ data: { customer_code: string; customer_name: string }[] }>(
-        `${DIRECTUS_URL}/items/customer?fields=customer_code,customer_name&filter=${encodeURIComponent(JSON.stringify(filterObj))}`
-      );
-      customerMap = Object.fromEntries((custRes.data ?? []).map(c => [c.customer_code, c.customer_name]));
-    } catch (e) {
-      console.warn("Failed to fetch customer names in hydrateTransactions", e);
-    }
-  }
-
   let siteMap: Record<number, CustomerSite> = {};
-  if (siteIds.length > 0) {
-    try {
-      const filterObj = { id: { _in: siteIds } };
-      const siteRes = await directusFetch<{ data: CustomerSite[] }>(
-        `${DIRECTUS_URL}/items/lpg_customer_lpg_sites?fields=id,site_name,customer_code,default_price_per_kg,last_meter_reading,default_target_lpg_kg,billing_mode&filter=${encodeURIComponent(JSON.stringify(filterObj))}`
-      );
-      siteMap = Object.fromEntries((siteRes.data ?? []).map(s => [s.id, s]));
-    } catch (e) {
-      console.warn("Failed to fetch site names in hydrateTransactions", e);
-    }
-  }
+  const userMap: Record<number, ResolvedUserRef> = {};
+
+  await Promise.all([
+    customerCodes.length > 0
+      ? (async () => {
+          try {
+            const filterObj = { customer_code: { _in: customerCodes } };
+            const custRes = await directusFetch<{ data: { customer_code: string; customer_name: string }[] }>(
+              `${DIRECTUS_URL}/items/customer?fields=customer_code,customer_name&filter=${encodeURIComponent(JSON.stringify(filterObj))}`
+            );
+            customerMap = Object.fromEntries((custRes.data ?? []).map(c => [c.customer_code, c.customer_name]));
+          } catch (e) {
+            console.warn("Failed to fetch customer names in hydrateTransactions", e);
+          }
+        })()
+      : Promise.resolve(),
+
+    siteIds.length > 0
+      ? (async () => {
+          try {
+            const filterObj = { id: { _in: siteIds } };
+            const siteRes = await directusFetch<{ data: CustomerSite[] }>(
+              `${DIRECTUS_URL}/items/lpg_customer_lpg_sites?fields=id,site_name,site_address,customer_code,default_price_per_kg,last_meter_reading,default_target_lpg_kg,billing_mode&filter=${encodeURIComponent(JSON.stringify(filterObj))}`
+            );
+            siteMap = Object.fromEntries((siteRes.data ?? []).map(s => [s.id, s]));
+          } catch (e) {
+            console.warn("Failed to fetch site names in hydrateTransactions", e);
+          }
+        })()
+      : Promise.resolve(),
+
+    userIds.length > 0
+      ? (async () => {
+          try {
+            type RawUser = {
+              user_id: number;
+              user_fname?: string | null;
+              user_mname?: string | null;
+              user_lname?: string | null;
+              suffix_name?: string | null;
+              user_email?: string | null;
+            };
+            const filterObj = { user_id: { _in: userIds } };
+            const userRes = await directusFetch<{ data: RawUser[] }>(
+              `${DIRECTUS_URL}/items/user?fields=user_id,user_fname,user_mname,user_lname,suffix_name,user_email&filter=${encodeURIComponent(JSON.stringify(filterObj))}&limit=-1`
+            );
+            for (const u of userRes.data ?? []) {
+              const uid = Number(u.user_id);
+              if (!Number.isInteger(uid) || uid <= 0) continue;
+              userMap[uid] = {
+                user_id: uid,
+                user_fname: u.user_fname ?? "",
+                user_mname: u.user_mname ?? null,
+                user_lname: u.user_lname ?? "",
+                suffix_name: u.suffix_name ?? null,
+                user_email: u.user_email ?? null,
+                full_name: formatUserFullName(u),
+              };
+            }
+          } catch (e) {
+            console.warn("Failed to fetch users in hydrateTransactions", e);
+          }
+        })()
+      : Promise.resolve(),
+  ]);
 
   return txs.map(t => {
     const rawSite = t.lpg_site_id;
     const siteId = typeof rawSite === "object" && rawSite !== null ? (rawSite as { id: number }).id : rawSite;
     const siteObj = siteId ? siteMap[siteId] : undefined;
     const customerName = t.customer_code ? customerMap[t.customer_code] : undefined;
+    const createdByUser = t.created_by ? userMap[t.created_by] ?? null : null;
+    const postedByUser = t.posted_by ? userMap[t.posted_by] ?? null : null;
+    const modifiedByUser = t.modified_by ? userMap[t.modified_by] ?? null : null;
+    const cancelledByUser = t.cancelled_by ? userMap[t.cancelled_by] ?? null : null;
 
     return {
       ...t,
@@ -211,8 +276,14 @@ async function hydrateTransactions(txs: MeteredWiwoTransaction[]): Promise<Meter
       site: siteObj ? {
         id: siteObj.id,
         site_name: siteObj.site_name,
+        site_address: siteObj.site_address ?? null,
         default_price_per_kg: siteObj.default_price_per_kg,
       } : undefined,
+      created_by_user: createdByUser,
+      created_by_name: createdByUser?.full_name ?? null,
+      posted_by_user: postedByUser,
+      modified_by_user: modifiedByUser,
+      cancelled_by_user: cancelledByUser,
     } as MeteredWiwoTransaction;
   });
 }
