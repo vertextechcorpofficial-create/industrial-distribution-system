@@ -68,6 +68,8 @@ export interface WiwoHeader {
   remarks: string | null;
   created_by?: number | null;
   created_date?: string | null;
+  posted_by?: number | null;
+  posted_date?: string | null;
   modified_by?: number | null;
   modified_date?: string | null;
 
@@ -135,6 +137,8 @@ export interface MeteredWiwoTransaction {
   remarks: string | null;
   created_by?: number | null;
   created_date?: string | null;
+  posted_by?: number | null;
+  posted_date?: string | null;
   modified_by?: number | null;
   modified_date?: string | null;
 
@@ -149,9 +153,16 @@ export interface MeteredWiwoTransaction {
     customer_name: string;
     store_name?: string | null;
   };
+  // RULE DEV: Hydrated audit user information from vos_database.user table
+  created_by_user?: ResolvedUserRef | null;
+  created_by_name?: string | null;
+  posted_by_user?: ResolvedUserRef | null;
+  modified_by_user?: ResolvedUserRef | null;
+  cancelled_by_user?: ResolvedUserRef | null;
   site?: {
     id: number;
     site_name: string | null;
+    site_address?: string | null;
     default_price_per_kg: number;
   };
   // AG-CHANGE: Embedded meter_reading and wiwo_header for summary display
@@ -193,11 +204,23 @@ export interface OnboardCylinderInput {
 export interface CustomerSite {
   id: number;
   site_name: string | null;
+  site_address?: string | null;
   customer_code: string;
   default_price_per_kg: number;
   last_meter_reading?: number | null;
   default_target_lpg_kg?: number | null;
   billing_mode?: 'BOTH' | 'KILO' | 'METERED' | null;
+}
+
+// RULE DEV: Resolved audit user structure from vos_database.user
+export interface ResolvedUserRef {
+  user_id: number;
+  user_fname?: string;
+  user_mname?: string | null;
+  user_lname?: string;
+  suffix_name?: string | null;
+  user_email?: string | null;
+  full_name: string;
 }
 
 export interface MeterReading {
