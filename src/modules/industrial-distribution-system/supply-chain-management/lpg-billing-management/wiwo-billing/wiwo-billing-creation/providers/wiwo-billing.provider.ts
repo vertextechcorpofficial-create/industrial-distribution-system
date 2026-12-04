@@ -190,7 +190,7 @@ async function hydrateTransactions(txs: MeteredWiwoTransaction[]): Promise<Meter
 
   let customerMap: Record<string, string> = {};
   let siteMap: Record<number, CustomerSite> = {};
-  let userMap: Record<number, ResolvedUserRef> = {};
+  const userMap: Record<number, ResolvedUserRef> = {};
 
   await Promise.all([
     customerCodes.length > 0
